@@ -11,8 +11,8 @@ import { UiIcon, type IconName } from "@/app/ui-icon";
 const groups: { title: string; items: { href: string; label: string; icon: IconName }[] }[] = [
   { title: "Principal", items: [
     { href: "/", label: "Resumen", icon: "home" },
-    { href: "/clientes", label: "Cartera de clientes", icon: "users" },
-    { href: "/presupuestos", label: "Presupuestos", icon: "file" },
+    { href: "/clientes", label: "Presupuestos", icon: "file" },
+    { href: "/clientes?vista=clientes", label: "Clientes", icon: "users" },
     { href: "/citas", label: "Citas", icon: "calendar" },
     { href: "/actividad", label: "Actividad", icon: "activity" },
   ] },
@@ -37,7 +37,7 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const active = groups.flatMap(group => group.items).filter(item => item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(`${item.href}/`)).sort((a, b) => b.href.length - a.href.length)[0];
+  const active = groups.flatMap(group => group.items).filter(item => item.href === "/" ? pathname === "/" : pathname === item.href.split("?")[0] || pathname.startsWith(`${item.href.split("?")[0]}/`)).sort((a, b) => b.href.length - a.href.length)[0];
 
   function closeMenu() { dialog.current?.close(); }
 

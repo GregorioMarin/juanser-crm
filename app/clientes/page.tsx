@@ -200,7 +200,7 @@ async function createCliente(formData: FormData) {
   const data = clienteData(formData);
   console.log("[Clientes] Localidad que se escribe en Prisma", data.localidad);
   const cliente = await prisma.cliente.create({
-    data,
+    data: { ...data, clasificacion: formData.get("vista") === "clientes" ? "CLIENTE" : "PRESUPUESTO" },
     select: {
       id: true,
       localidad: true,
@@ -220,12 +220,27 @@ async function createCliente(formData: FormData) {
   revalidatePath("/clientes/perdidos");
 }
 
+async function clasificarCliente(formData: FormData) {
+  "use server";
+  const id = Number(formData.get("clienteId"));
+  if (!Number.isInteger(id) || id < 1) throw new Error("Ficha inválida.");
+  const cliente = await prisma.cliente.findUnique({ where: { id }, select: { id: true, clasificacion: true, fechaConversion: true } });
+  if (!cliente) throw new Error("Ficha no encontrada.");
+  if (cliente.fechaConversion) throw new Error("Una ficha convertida desde un presupuesto no se puede reclasificar.");
+  const next = cliente.clasificacion === "CLIENTE" ? "PRESUPUESTO" : "CLIENTE";
+  await prisma.cliente.update({ where: { id }, data: { clasificacion: next, fechaConversion: next === "CLIENTE" ? new Date() : null } });
+  await registrarActividadCliente({ clienteId: id, tipo: "ESTADO_CAMBIADO", descripcion: next === "CLIENTE" ? "Ficha clasificada manualmente como cliente" : "Ficha reclasificada como solicitud de presupuesto" });
+  revalidatePath("/clientes");
+  revalidatePath(`/clientes/${id}`);
+}
+
 async function getClientes(
   query: string,
   estadoComercial: EstadoComercial | null,
   estadoProduccion: EstadoProduccion | null,
+  vistaClientes: boolean,
 ) {
-  const andFilters: Prisma.ClienteWhereInput[] = [];
+  const andFilters: Prisma.ClienteWhereInput[] = [vistaClientes ? { clasificacion: "CLIENTE" } : { OR: [{ clasificacion: "PRESUPUESTO" }, { estadoProduccion: { not: estadoProduccionNoAplica } }] }];
 
   if (query) {
     andFilters.push({
@@ -562,16 +577,19 @@ function ClienteForm({
   cliente,
   defaults,
   submitLabel,
+  vistaClientes = false,
 }: {
   action: (formData: FormData) => Promise<void>;
   cliente?: Cliente;
   defaults?: ClienteFormDefaults;
   submitLabel: string;
+  vistaClientes?: boolean;
 }) {
   const values = cliente ?? defaults;
 
   return (
     <form action={action} className="grid gap-4">
+      {vistaClientes ? <input type="hidden" name="vista" value="clientes" /> : null}
       {cliente ? <input type="hidden" name="id" value={cliente.id} /> : null}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Field
@@ -1055,13 +1073,16 @@ function SearchForm({
   query,
   estadoComercial,
   estadoProduccion,
+  vistaClientes,
 }: {
   query: string;
   estadoComercial: EstadoComercial | null;
   estadoProduccion: EstadoProduccion | null;
+  vistaClientes: boolean;
 }) {
   return (
     <form action="/clientes" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_220px_240px_auto]">
+      {vistaClientes ? <input type="hidden" name="vista" value="clientes" /> : null}
       <input
         className={inputClass}
         name="q"
@@ -1274,6 +1295,12 @@ function ClientesTable({ clientes }: { clientes: Cliente[] }) {
                   >
                     Editar
                   </Link>
+                  <form action={clasificarCliente}>
+                    <input type="hidden" name="clienteId" value={cliente.id} />
+                    <button className="inline-flex h-9 items-center justify-center rounded-md bg-emerald-700 px-3 text-sm font-semibold text-white hover:bg-emerald-800">
+                      {cliente.clasificacion === "CLIENTE" ? "Mover a presupuestos" : "Clasificar como cliente"}
+                    </button>
+                  </form>
                   <DeleteClienteForm clienteId={cliente.id} />
                 </div>
               </td>
@@ -1316,6 +1343,12 @@ function ClientesCards({ clientes }: { clientes: Cliente[] }) {
           <div className="mt-4">
             <ClienteDetails cliente={cliente} />
           </div>
+          <form action={clasificarCliente} className="mt-4">
+            <input type="hidden" name="clienteId" value={cliente.id} />
+            <button className="rounded-md bg-emerald-700 px-3 py-2 text-sm font-semibold text-white">
+              {cliente.clasificacion === "CLIENTE" ? "Mover a presupuestos" : "Clasificar como cliente"}
+            </button>
+          </form>
           {cliente.observaciones ? (
             <p className="mt-4 border-t border-neutral-200 pt-4 text-sm text-neutral-700">
               {cliente.observaciones}
@@ -1347,6 +1380,7 @@ type ClientesPageProps = {
     observaciones?: string | string[];
     estadoComercial?: string | string[];
     estadoProduccion?: string | string[];
+    vista?: string | string[];
   }>;
 };
 
@@ -1390,10 +1424,11 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
   const estadoProduccion = isEstadoProduccion(estadoProduccionParam)
     ? estadoProduccionParam
     : null;
+  const vistaClientes = searchParamString(params.vista) === "clientes";
   const clienteDefaults = clienteDefaultsFromParams(params);
   const [clientes, seguimientosPendientes, seguimientosFuturos, resumen] =
     await Promise.all([
-      getClientes(query, estadoComercial, estadoProduccion),
+      getClientes(query, estadoComercial, estadoProduccion, vistaClientes),
       getSeguimientosPendientes(),
       getSeguimientosFuturos(),
       getResumen(),
@@ -1405,17 +1440,17 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
         <header className="flex flex-col gap-4 border-b border-neutral-300 pb-5 md:flex-row md:items-end md:justify-between">
           <div>
             <h1 className="text-3xl font-semibold tracking-normal text-neutral-950">
-              Gestor comercial Carpinteria Juanser
+              {vistaClientes ? "Clientes" : "Presupuestos"}
             </h1>
             <p className="mt-2 text-sm text-neutral-600">
-              {clientes.length} registros visibles ordenados por fecha de alta
+              {clientes.length} {vistaClientes ? "clientes" : "solicitudes"} visibles ordenados por fecha de alta
             </p>
           </div>
           <Link
-            href="/presupuestos"
+            href={vistaClientes ? "/clientes" : "/clientes?vista=clientes"}
             className="inline-flex h-10 items-center justify-center rounded-md border border-neutral-300 bg-white px-4 text-sm font-semibold text-neutral-800 transition hover:bg-neutral-50"
           >
-            Ver presupuestos
+            {vistaClientes ? "Ver presupuestos" : "Ver clientes"}
           </Link>
         </header>
 
@@ -1432,13 +1467,14 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
         <section className="rounded-md border border-neutral-300 bg-white p-5 shadow-sm">
           <div className="mb-5">
             <h2 className="text-lg font-semibold text-neutral-950">
-              Nuevo cliente
+              {vistaClientes ? "Nuevo cliente" : "Nueva solicitud de presupuesto"}
             </h2>
           </div>
           <ClienteForm
             action={createCliente}
             defaults={clienteDefaults}
-            submitLabel="Crear cliente"
+            submitLabel={vistaClientes ? "Crear cliente" : "Crear solicitud"}
+            vistaClientes={vistaClientes}
           />
         </section>
 
@@ -1454,6 +1490,7 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
               query={query}
               estadoComercial={estadoComercial}
               estadoProduccion={estadoProduccion}
+              vistaClientes={vistaClientes}
             />
           </div>
           {clientes.length > 0 ? (
