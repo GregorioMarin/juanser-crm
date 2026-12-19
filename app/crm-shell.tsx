@@ -2,8 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { logout } from "@/app/auth/actions";
 import { BackToDashboard } from "@/app/back-to-dashboard";
 import { UiIcon, type IconName } from "@/app/ui-icon";
@@ -34,10 +34,28 @@ const groups: { title: string; items: { href: string; label: string; icon: IconN
 
 export function CrmShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  if (pathname === "/clientes") {
+    return (
+      <Suspense fallback={<Shell pathname={pathname} activeHref="/clientes">{children}</Shell>}>
+        <ClientesShell>{children}</ClientesShell>
+      </Suspense>
+    );
+  }
+  return <Shell pathname={pathname}>{children}</Shell>;
+}
+
+function ClientesShell({ children }: { children: React.ReactNode }) {
+  const params = useSearchParams();
+  const href = params.get("vista") === "clientes" ? "/clientes?vista=clientes" : "/clientes";
+  return <Shell pathname="/clientes" activeHref={href}>{children}</Shell>;
+}
+
+function Shell({ children, pathname, activeHref }: { children: React.ReactNode; pathname: string; activeHref?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const active = groups.flatMap(group => group.items).filter(item => item.href === "/" ? pathname === "/" : pathname === item.href.split("?")[0] || pathname.startsWith(`${item.href.split("?")[0]}/`)).sort((a, b) => b.href.length - a.href.length)[0];
+  const items = groups.flatMap(group => group.items);
+  const active = activeHref ? items.find(item => item.href === activeHref) : items.filter(item => item.href === "/" ? pathname === "/" : pathname === item.href.split("?")[0] || pathname.startsWith(`${item.href.split("?")[0]}/`)).sort((a, b) => b.href.length - a.href.length)[0];
 
   function closeMenu() { dialog.current?.close(); }
 

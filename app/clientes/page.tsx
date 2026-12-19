@@ -170,15 +170,21 @@ function presupuestoValue(formData: FormData, key = "presupuesto") {
   return normalized;
 }
 
-function clienteData(formData: FormData) {
-  const estado = estadoComercialValue(formData);
-
+function datosContacto(formData: FormData) {
   return {
     nombre: requiredString(formData, "nombre"),
     telefono: optionalString(formData, "telefono"),
     email: optionalString(formData, "email"),
     direccion: optionalString(formData, "direccion"),
     localidad: localidadValue(formData),
+  };
+}
+
+function clienteData(formData: FormData) {
+  const estado = estadoComercialValue(formData);
+
+  return {
+    ...datosContacto(formData),
     origenContacto: origenContactoValue(formData),
     tipoCliente: tipoClienteValue(formData),
     motivoRechazo: motivoRechazoValue(formData, estado),
@@ -572,6 +578,24 @@ function OptionSelect<const T extends readonly string[]>({
   );
 }
 
+async function crearSolicitud(
+  origenContacto: string | null,
+  observaciones: string | null,
+  formData: FormData,
+) {
+  "use server";
+  await prisma.cliente.create({
+    data: {
+      ...datosContacto(formData),
+      origenContacto,
+      observaciones,
+      actividades: { create: { tipo: "CLIENTE_CREADO", descripcion: "Solicitud de presupuesto creada" } },
+    },
+  });
+  revalidatePath("/clientes");
+  revalidatePath("/");
+}
+
 function ClienteForm({
   action,
   cliente,
@@ -591,7 +615,7 @@ function ClienteForm({
     <form action={action} className="grid gap-4">
       {vistaClientes ? <input type="hidden" name="vista" value="clientes" /> : null}
       {cliente ? <input type="hidden" name="id" value={cliente.id} /> : null}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className={vistaClientes ? "grid gap-4 md:grid-cols-2 xl:grid-cols-3" : "grid gap-4 md:grid-cols-3"}>
         <Field
           label="Nombre"
           name="nombre"
@@ -599,7 +623,7 @@ function ClienteForm({
           required
         />
         <Field
-          label="Telefono"
+          label={vistaClientes ? "Telefono" : "Teléfono"}
           name="telefono"
           type="tel"
           defaultValue={values?.telefono}
@@ -611,7 +635,7 @@ function ClienteForm({
           defaultValue={values?.email}
         />
         <Field
-          label="Direccion"
+          label={vistaClientes ? "Direccion" : "Dirección"}
           name="direccion"
           defaultValue={values?.direccion}
         />
@@ -620,74 +644,78 @@ function ClienteForm({
           localidades={localidades}
           defaultValue={values?.localidad}
         />
-        <OptionSelect
-          label="Origen del contacto"
-          name="origenContacto"
-          options={origenesContacto}
-          defaultValue={values?.origenContacto}
-        />
-        <OptionSelect
-          label="Tipo de cliente"
-          name="tipoCliente"
-          options={tiposCliente}
-          defaultValue={
-            cliente ? cliente.tipoCliente ?? cliente.tipoTrabajo : values?.tipoCliente
-          }
-        />
-        <Field
-          label="Presupuesto (€)"
-          name="presupuesto"
-          type="number"
-          step="0.01"
-          defaultValue={cliente ? cliente.presupuesto?.toString() : defaults?.presupuesto}
-        />
-        <Field
-          label="Importe aceptado (€)"
-          name="importeAceptado"
-          type="number"
-          step="0.01"
-          defaultValue={
-            cliente ? cliente.importeAceptado?.toString() : defaults?.importeAceptado
-          }
-        />
-        <Field
-          label="Fecha de alta"
-          name="fechaAlta"
-          type="date"
-          defaultValue={toDateInputValue(values?.fechaAlta)}
-        />
-        <Field
-          label="Fecha de seguimiento"
-          name="fechaSeguimiento"
-          type="date"
-          defaultValue={toDateInputValue(values?.fechaSeguimiento)}
-        />
-        <Field
-          label="Fecha de medición"
-          name="fechaMedicion"
-          type="date"
-          defaultValue={toDateInputValue(values?.fechaMedicion)}
-        />
-        <Field
-          label="Fecha de instalación"
-          name="fechaInstalacion"
-          type="date"
-          defaultValue={toDateInputValue(values?.fechaInstalacion)}
-        />
-        <EstadoSelect
-          defaultEstadoComercial={values?.estado}
-          defaultEstadoProduccion={values?.estadoProduccion}
-          defaultMotivoRechazo={values?.motivoRechazo}
-        />
+        {vistaClientes && (<>
+          <OptionSelect
+            label="Origen del contacto"
+            name="origenContacto"
+            options={origenesContacto}
+            defaultValue={values?.origenContacto}
+          />
+          <OptionSelect
+            label="Tipo de cliente"
+            name="tipoCliente"
+            options={tiposCliente}
+            defaultValue={
+              cliente ? cliente.tipoCliente ?? cliente.tipoTrabajo : values?.tipoCliente
+            }
+          />
+          <Field
+            label="Presupuesto (€)"
+            name="presupuesto"
+            type="number"
+            step="0.01"
+            defaultValue={cliente ? cliente.presupuesto?.toString() : defaults?.presupuesto}
+          />
+          <Field
+            label="Importe aceptado (€)"
+            name="importeAceptado"
+            type="number"
+            step="0.01"
+            defaultValue={
+              cliente ? cliente.importeAceptado?.toString() : defaults?.importeAceptado
+            }
+          />
+          <Field
+            label="Fecha de alta"
+            name="fechaAlta"
+            type="date"
+            defaultValue={toDateInputValue(values?.fechaAlta)}
+          />
+          <Field
+            label="Fecha de seguimiento"
+            name="fechaSeguimiento"
+            type="date"
+            defaultValue={toDateInputValue(values?.fechaSeguimiento)}
+          />
+          <Field
+            label="Fecha de medición"
+            name="fechaMedicion"
+            type="date"
+            defaultValue={toDateInputValue(values?.fechaMedicion)}
+          />
+          <Field
+            label="Fecha de instalación"
+            name="fechaInstalacion"
+            type="date"
+            defaultValue={toDateInputValue(values?.fechaInstalacion)}
+          />
+          <EstadoSelect
+            defaultEstadoComercial={values?.estado}
+            defaultEstadoProduccion={values?.estadoProduccion}
+            defaultMotivoRechazo={values?.motivoRechazo}
+          />
+        </>)}
       </div>
-      <label className="flex flex-col gap-1.5">
-        <span className={labelClass}>Observaciones</span>
-        <textarea
-          className={`${inputClass} min-h-24 resize-y`}
-          name="observaciones"
-          defaultValue={values?.observaciones ?? ""}
-        />
-      </label>
+      {vistaClientes && (<>
+        <label className="flex flex-col gap-1.5">
+          <span className={labelClass}>Observaciones</span>
+          <textarea
+            className={`${inputClass} min-h-24 resize-y`}
+            name="observaciones"
+            defaultValue={values?.observaciones ?? ""}
+          />
+        </label>
+      </>)}
       <div>
         <button
           type="submit"
@@ -1147,7 +1175,7 @@ function ClienteEliminadoMessage() {
   );
 }
 
-function ClienteDetails({ cliente }: { cliente: Cliente }) {
+function ClienteDetails({ cliente, vistaClientes }: { cliente: Cliente; vistaClientes: boolean }) {
   return (
     <dl className="grid gap-2 text-sm text-neutral-700 sm:grid-cols-2">
       <div>
@@ -1156,30 +1184,32 @@ function ClienteDetails({ cliente }: { cliente: Cliente }) {
           <PhoneContactActions telefono={cliente.telefono} />
         </dd>
       </div>
-      <div>
-        <dt className="font-medium text-neutral-500">Presupuesto</dt>
-        <dd>{formatCurrency(cliente.presupuesto)}</dd>
-      </div>
-      <div>
-        <dt className="font-medium text-neutral-500">Aceptado</dt>
-        <dd>{formatCurrency(cliente.importeAceptado)}</dd>
-      </div>
-      <div>
-        <dt className="font-medium text-neutral-500">Alta</dt>
-        <dd>{formatDate(cliente.fechaAlta)}</dd>
-      </div>
-      <div>
-        <dt className="font-medium text-neutral-500">Seguimiento</dt>
-        <dd>{formatDate(cliente.fechaSeguimiento)}</dd>
-      </div>
-      <div>
-        <dt className="font-medium text-neutral-500">Medición</dt>
-        <dd>{formatDate(cliente.fechaMedicion)}</dd>
-      </div>
-      <div>
-        <dt className="font-medium text-neutral-500">Instalación</dt>
-        <dd>{formatDate(cliente.fechaInstalacion)}</dd>
-      </div>
+      {vistaClientes && (<>
+        <div>
+          <dt className="font-medium text-neutral-500">Presupuesto</dt>
+          <dd>{formatCurrency(cliente.presupuesto)}</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-neutral-500">Aceptado</dt>
+          <dd>{formatCurrency(cliente.importeAceptado)}</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-neutral-500">Alta</dt>
+          <dd>{formatDate(cliente.fechaAlta)}</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-neutral-500">Seguimiento</dt>
+          <dd>{formatDate(cliente.fechaSeguimiento)}</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-neutral-500">Medición</dt>
+          <dd>{formatDate(cliente.fechaMedicion)}</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-neutral-500">Instalación</dt>
+          <dd>{formatDate(cliente.fechaInstalacion)}</dd>
+        </div>
+      </>)}
       <div>
         <dt className="font-medium text-neutral-500">Origen</dt>
         <dd>{cliente.origenContacto || "-"}</dd>
@@ -1192,25 +1222,27 @@ function ClienteDetails({ cliente }: { cliente: Cliente }) {
         <dt className="font-medium text-neutral-500">Localidad</dt>
         <dd>{cliente.localidad || "-"}</dd>
       </div>
-      <div>
-        <dt className="font-medium text-neutral-500">Estado comercial</dt>
-        <dd>{estadoComercialLabel(cliente.estado)}</dd>
-      </div>
-      <div>
-        <dt className="font-medium text-neutral-500">Estado producción</dt>
-        <dd>{estadoProduccionLabel(displayEstadoProduccion(cliente))}</dd>
-      </div>
-      {cliente.estado === "PERDIDO" ? (
-        <div className="sm:col-span-2">
-          <dt className="font-medium text-neutral-500">Motivo rechazo</dt>
-          <dd>{cliente.motivoRechazo || "-"}</dd>
+      {vistaClientes && (<>
+        <div>
+          <dt className="font-medium text-neutral-500">Estado comercial</dt>
+          <dd>{estadoComercialLabel(cliente.estado)}</dd>
         </div>
-      ) : null}
+        <div>
+          <dt className="font-medium text-neutral-500">Estado producción</dt>
+          <dd>{estadoProduccionLabel(displayEstadoProduccion(cliente))}</dd>
+        </div>
+        {cliente.estado === "PERDIDO" ? (
+          <div className="sm:col-span-2">
+            <dt className="font-medium text-neutral-500">Motivo rechazo</dt>
+            <dd>{cliente.motivoRechazo || "-"}</dd>
+          </div>
+        ) : null}
+      </>)}
     </dl>
   );
 }
 
-function ClientesTable({ clientes }: { clientes: Cliente[] }) {
+function ClientesTable({ clientes, vistaClientes }: { clientes: Cliente[]; vistaClientes: boolean }) {
   return (
     <div className="hidden overflow-x-auto rounded-md border border-neutral-300 bg-white shadow-sm lg:block">
       <table className="w-full border-collapse text-left text-sm">
@@ -1222,13 +1254,15 @@ function ClientesTable({ clientes }: { clientes: Cliente[] }) {
             <th className="px-4 py-3">Origen</th>
             <th className="px-4 py-3">Tipo cliente</th>
             <th className="px-4 py-3">Localidad</th>
-            <th className="px-4 py-3">Presupuesto</th>
-            <th className="px-4 py-3">Aceptado</th>
-            <th className="px-4 py-3">Seguimiento</th>
-            <th className="px-4 py-3">Medición</th>
-            <th className="px-4 py-3">Instalación</th>
-            <th className="min-w-36 px-4 py-3 text-center">Comercial</th>
-            <th className="min-w-40 px-4 py-3 text-center">Producción</th>
+            {vistaClientes && (<>
+              <th className="px-4 py-3">Presupuesto</th>
+              <th className="px-4 py-3">Aceptado</th>
+              <th className="px-4 py-3">Seguimiento</th>
+              <th className="px-4 py-3">Medición</th>
+              <th className="px-4 py-3">Instalación</th>
+              <th className="min-w-36 px-4 py-3 text-center">Comercial</th>
+              <th className="min-w-40 px-4 py-3 text-center">Producción</th>
+            </>)}
             <th className="px-4 py-3 text-right">Acciones</th>
           </tr>
         </thead>
@@ -1258,35 +1292,37 @@ function ClientesTable({ clientes }: { clientes: Cliente[] }) {
               <td className="px-4 py-4 text-neutral-700">
                 {cliente.localidad || "-"}
               </td>
-              <td className="whitespace-nowrap px-4 py-4 font-semibold text-neutral-950">
-                {formatCurrency(cliente.presupuesto)}
-              </td>
-              <td className="whitespace-nowrap px-4 py-4 font-semibold text-neutral-950">
-                {formatCurrency(cliente.importeAceptado)}
-              </td>
-              <td className="whitespace-nowrap px-4 py-4 text-neutral-700">
-                {formatDate(cliente.fechaSeguimiento)}
-              </td>
-              <td className="whitespace-nowrap px-4 py-4 text-neutral-700">
-                {formatDate(cliente.fechaMedicion)}
-              </td>
-              <td className="whitespace-nowrap px-4 py-4 text-neutral-700">
-                {formatDate(cliente.fechaInstalacion)}
-              </td>
-              <td className="min-w-36 px-4 py-4 text-center">
-                <EstadoBadge estado={cliente.estado} tipo="comercial" />
-                {cliente.estado === "PERDIDO" && cliente.motivoRechazo ? (
-                  <p className="mt-2 text-xs font-medium text-rose-700">
-                    {cliente.motivoRechazo}
-                  </p>
-                ) : null}
-              </td>
-              <td className="min-w-40 px-4 py-4 text-center">
-                <EstadoBadge
-                  estado={displayEstadoProduccion(cliente)}
-                  tipo="produccion"
-                />
-              </td>
+              {vistaClientes && (<>
+                <td className="whitespace-nowrap px-4 py-4 font-semibold text-neutral-950">
+                  {formatCurrency(cliente.presupuesto)}
+                </td>
+                <td className="whitespace-nowrap px-4 py-4 font-semibold text-neutral-950">
+                  {formatCurrency(cliente.importeAceptado)}
+                </td>
+                <td className="whitespace-nowrap px-4 py-4 text-neutral-700">
+                  {formatDate(cliente.fechaSeguimiento)}
+                </td>
+                <td className="whitespace-nowrap px-4 py-4 text-neutral-700">
+                  {formatDate(cliente.fechaMedicion)}
+                </td>
+                <td className="whitespace-nowrap px-4 py-4 text-neutral-700">
+                  {formatDate(cliente.fechaInstalacion)}
+                </td>
+                <td className="min-w-36 px-4 py-4 text-center">
+                  <EstadoBadge estado={cliente.estado} tipo="comercial" />
+                  {cliente.estado === "PERDIDO" && cliente.motivoRechazo ? (
+                    <p className="mt-2 text-xs font-medium text-rose-700">
+                      {cliente.motivoRechazo}
+                    </p>
+                  ) : null}
+                </td>
+                <td className="min-w-40 px-4 py-4 text-center">
+                  <EstadoBadge
+                    estado={displayEstadoProduccion(cliente)}
+                    tipo="produccion"
+                  />
+                </td>
+              </>)}
               <td className="px-4 py-4 text-right">
                 <div className="flex flex-col items-end gap-2">
                   <Link
@@ -1312,7 +1348,7 @@ function ClientesTable({ clientes }: { clientes: Cliente[] }) {
   );
 }
 
-function ClientesCards({ clientes }: { clientes: Cliente[] }) {
+function ClientesCards({ clientes, vistaClientes }: { clientes: Cliente[]; vistaClientes: boolean }) {
   return (
     <div className="grid gap-4 lg:hidden">
       {clientes.map((cliente) => (
@@ -1332,16 +1368,18 @@ function ClientesCards({ clientes }: { clientes: Cliente[] }) {
                 Alta: {formatDate(cliente.fechaAlta)}
               </p>
             </div>
-            <div className="flex flex-col items-start gap-2 sm:items-end">
-              <EstadoBadge estado={cliente.estado} tipo="comercial" />
-              <EstadoBadge
-                estado={displayEstadoProduccion(cliente)}
-                tipo="produccion"
-              />
-            </div>
+            {vistaClientes && (<>
+              <div className="flex flex-col items-start gap-2 sm:items-end">
+                <EstadoBadge estado={cliente.estado} tipo="comercial" />
+                <EstadoBadge
+                  estado={displayEstadoProduccion(cliente)}
+                  tipo="produccion"
+                />
+              </div>
+            </>)}
           </div>
           <div className="mt-4">
-            <ClienteDetails cliente={cliente} />
+            <ClienteDetails cliente={cliente} vistaClientes={vistaClientes} />
           </div>
           <form action={clasificarCliente} className="mt-4">
             <input type="hidden" name="clienteId" value={cliente.id} />
@@ -1426,13 +1464,12 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
     : null;
   const vistaClientes = searchParamString(params.vista) === "clientes";
   const clienteDefaults = clienteDefaultsFromParams(params);
-  const [clientes, seguimientosPendientes, seguimientosFuturos, resumen] =
-    await Promise.all([
-      getClientes(query, estadoComercial, estadoProduccion, vistaClientes),
-      getSeguimientosPendientes(),
-      getSeguimientosFuturos(),
-      getResumen(),
-    ]);
+  const [clientes, panelClientes] = await Promise.all([
+    getClientes(query, estadoComercial, estadoProduccion, vistaClientes),
+    vistaClientes
+      ? Promise.all([getResumen(), getSeguimientosPendientes(), getSeguimientosFuturos()])
+      : null,
+  ]);
 
   return (
     <main className="min-h-screen bg-neutral-100 px-5 py-6 text-neutral-950 sm:px-8">
@@ -1458,11 +1495,13 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
           <ClienteEliminadoMessage />
         ) : null}
 
-        <ResumenComercial resumen={resumen} />
-
-        <SeguimientosPendientes clientes={seguimientosPendientes} />
-
-        <SeguimientosFuturos clientes={seguimientosFuturos} />
+        {panelClientes && (
+          <>
+            <ResumenComercial resumen={panelClientes[0]} />
+            <SeguimientosPendientes clientes={panelClientes[1]} />
+            <SeguimientosFuturos clientes={panelClientes[2]} />
+          </>
+        )}
 
         <section className="rounded-md border border-neutral-300 bg-white p-5 shadow-sm">
           <div className="mb-5">
@@ -1471,7 +1510,7 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
             </h2>
           </div>
           <ClienteForm
-            action={createCliente}
+            action={vistaClientes ? createCliente : crearSolicitud.bind(null, clienteDefaults?.origenContacto ?? null, clienteDefaults?.observaciones ?? null)}
             defaults={clienteDefaults}
             submitLabel={vistaClientes ? "Crear cliente" : "Crear solicitud"}
             vistaClientes={vistaClientes}
@@ -1479,12 +1518,12 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
         </section>
 
         <section className="grid gap-4">
-          <div className="grid gap-3 md:grid-cols-[1fr_minmax(320px,520px)] md:items-end">
+          <div className={vistaClientes ? "grid gap-3 md:grid-cols-[1fr_minmax(320px,520px)] md:items-end" : "grid gap-3"}>
             <div>
-              <h2 className="text-lg font-semibold text-neutral-950">Listado</h2>
-              <p className="mt-1 text-sm text-neutral-500">
+              <h2 className="text-lg font-semibold text-neutral-950">{vistaClientes ? "Listado" : "Listado de presupuestos"}</h2>
+              {vistaClientes && <p className="mt-1 text-sm text-neutral-500">
                 Tabla por fecha, estado comercial, producción y seguimiento.
-              </p>
+              </p>}
             </div>
             <SearchForm
               query={query}
@@ -1495,8 +1534,8 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
           </div>
           {clientes.length > 0 ? (
             <>
-              <ClientesTable clientes={clientes} />
-              <ClientesCards clientes={clientes} />
+              <ClientesTable clientes={clientes} vistaClientes={vistaClientes} />
+              <ClientesCards clientes={clientes} vistaClientes={vistaClientes} />
             </>
           ) : (
             <EmptyState
