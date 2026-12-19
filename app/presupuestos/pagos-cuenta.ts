@@ -37,6 +37,7 @@ export function totalPagadoPresupuestoConCliente(
 
   if (
     !isPresupuestoActivoParaPagos(presupuesto) ||
+    cliente.presupuestos.length !== 1 ||
     presupuestosActivos.length !== 1 ||
     presupuestosActivos[0].id !== presupuesto.id
   ) {

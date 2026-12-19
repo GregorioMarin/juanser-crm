@@ -35,6 +35,11 @@ enum PresupuestoEstado {
   INSTALADO
 }
 
+enum ClasificacionComercial {
+  PRESUPUESTO
+  CLIENTE
+}
+
 enum EstadoCobroFacturaVenta {
   PENDIENTE
   PARCIAL
@@ -73,6 +78,7 @@ enum ActividadClienteTipo {
   IMAGEN_CLIENTE_SUBIDA
   IMAGEN_JUANSER_SUBIDA
   CLIENTE_CONVERTIDO_TRABAJO
+  CLIENTE_CONVERTIDO_DESDE_PRESUPUESTO
 }
 
 enum ManualNivel {
@@ -120,6 +126,8 @@ model Cliente {
   fechaSeguimiento DateTime?
   observaciones    String?
   estado           String             @default("PENDIENTE_DAR_PRECIO")
+  clasificacion    ClasificacionComercial @default(PRESUPUESTO)
+  fechaConversion  DateTime?
   estadoProduccion String             @default("NO_APLICA")
   seguimientos     Seguimiento[]
   fotos            FotoCliente[]
@@ -132,6 +140,7 @@ model Cliente {
 
   @@index([estado])
   @@index([estadoProduccion])
+  @@index([clasificacion])
 }
 
 model Seguimiento {

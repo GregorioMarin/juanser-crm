@@ -171,6 +171,21 @@ async function getHomeMetrics() {
   };
 }
 
+async function getCommercialMetrics() {
+  const [solicitudesSinPresupuesto, presupuestosCreados, totalFichas, aceptados, rechazados, convertidos, pendientes] = await Promise.all([
+    prisma.cliente.count({ where: { presupuestos: { none: {} } } }),
+    prisma.presupuesto.count(),
+    prisma.cliente.count(),
+    prisma.presupuesto.count({ where: { estado: { in: ["ACEPTADO", "INSTALADO"] } } }),
+    prisma.presupuesto.count({ where: { estado: "RECHAZADO" } }),
+    prisma.cliente.count({ where: { fechaConversion: { not: null } } }),
+    prisma.presupuesto.findMany({ where: { estado: { in: ["ACEPTADO", "INSTALADO"] } }, select: { totalConIva: true, importe: true, pagosCuenta: { select: { importe: true } } } }),
+  ]);
+  const recibidas = solicitudesSinPresupuesto + presupuestosCreados;
+  const pendientesCobro = pendientes.reduce((sum, quote) => sum + Math.max(0, Number(quote.totalConIva) - quote.pagosCuenta.reduce((paid, payment) => paid + Number(payment.importe), 0)), 0);
+  return { recibidas, aceptados, rechazados, convertidos, conversion: totalFichas ? Math.round((convertidos / totalFichas) * 100) : 0, pendientesCobro };
+}
+
 function formatMoney(value?: { toString(): string } | null) {
   const number = value ? Number(value.toString()) : 0;
   return new Intl.NumberFormat("es-ES", {
@@ -200,6 +215,7 @@ export default async function Home() {
   await generateVencimientosHasta();
 
   const metrics = await getHomeMetrics();
+  const commercial = await getCommercialMetrics();
   const comercialPendientes = [
     {
       href: "/clientes?estadoComercial=PENDIENTE_DAR_PRECIO",
@@ -304,6 +320,13 @@ export default async function Home() {
       <SummaryCard href="/clientes?filtro=nuevos_mes" label="Contactos nuevos del mes" value={String(metrics.clientesNuevosMes)} icon="users" />
       <SummaryCard href="/clientes?estadoComercial=ACEPTADO" label="Trabajos activos o recientes" value={String(metrics.trabajosActivosORecientes)} detail={metrics.trabajosDetalle} icon="briefcase" />
       <SummaryCard href="/facturas" label="Facturado este año" value={formatMoney(metrics.facturacionAno)} icon="chart" />
+    </section>
+    <section className="dashboard-metrics dashboard-panel" aria-label="Resultados de presupuestos">
+      <SummaryCard href="/clientes" label="Solicitudes recibidas" value={String(commercial.recibidas)} icon="file" />
+      <SummaryCard href="/presupuestos?estado=ACEPTADO" label="Presupuestos aceptados" value={String(commercial.aceptados)} icon="check" />
+      <SummaryCard href="/presupuestos?estado=RECHAZADO" label="Presupuestos rechazados" value={String(commercial.rechazados)} icon="close" />
+      <SummaryCard href="/clientes?vista=clientes" label="Clientes convertidos" value={String(commercial.convertidos)} detail={`${commercial.conversion}% de conversión`} icon="users" />
+      <SummaryCard href="/presupuestos?estado=ACEPTADO" label="Pendiente de cobro" value={formatMoney(commercial.pendientesCobro)} icon="wallet" />
     </section>
     <section aria-labelledby="pending-title">
       <div className="dashboard-section-heading"><h2 id="pending-title">Estado comercial</h2><span>Situación actual</span></div>

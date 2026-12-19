@@ -33,6 +33,9 @@ import { LocalidadField } from "@/app/clientes/localidad-field";
 import { localidades } from "@/app/clientes/localidades";
 import { motivosRechazo } from "@/app/clientes/motivos-rechazo";
 import { DeletePagoCuentaForm } from "@/app/clientes/[id]/delete-pago-cuenta-form";
+import { ConfirmConversionForm } from "@/app/presupuestos/confirm-conversion-form";
+import { convertirPresupuestoEnCliente } from "@/app/clientes/actions";
+import { anticipoNecesario, importePendienteParaConvertir } from "@/app/presupuestos/conversion";
 import {
   MultimediaUploadForm,
   type MultimediaUploadState,
@@ -2068,6 +2071,7 @@ function PresupuestosSection({ cliente }: { cliente: ClienteDetalle }) {
               <th className="px-4 py-3">Estado</th>
               <th className="px-4 py-3">Fecha</th>
               <th className="px-4 py-3 text-right">PDF</th>
+              <th className="px-4 py-3">Cliente</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-200">
@@ -2083,6 +2087,9 @@ function PresupuestosSection({ cliente }: { cliente: ClienteDetalle }) {
                   presupuesto.estado === "ACEPTADO" ||
                   presupuesto.estado === "INSTALADO";
                 const isFacturado = presupuesto.facturasVenta.length > 0;
+                const anticipo = anticipoNecesario(totalPresupuesto);
+                const falta = importePendienteParaConvertir(totalPresupuesto, pagado);
+                const puedeConvertir = presupuesto.estado === "ACEPTADO" && totalPresupuesto > 0 && falta === 0 && cliente.clasificacion === "PRESUPUESTO";
 
                 return (
                   <tr key={presupuesto.id} className="align-top">
@@ -2232,6 +2239,9 @@ function PresupuestosSection({ cliente }: { cliente: ClienteDetalle }) {
                         returnTo={`/clientes/${cliente.id}`}
                       />
                       </div>
+                    </td>
+                    <td className="px-4 py-4">
+                      {cliente.clasificacion === "CLIENTE" ? <span className="text-sm font-semibold text-emerald-800">Cliente</span> : <div className="min-w-52"><ConfirmConversionForm action={convertirPresupuestoEnCliente} presupuestoId={presupuesto.id} enabled={puedeConvertir} detail={`Presupuesto aceptado: ${formatCurrency(totalPresupuesto)}\nAnticipo necesario (50%): ${formatCurrency(anticipo)}\nImporte recibido: ${formatCurrency(pagado)}\nFaltan: ${formatCurrency(falta)}`} />{!puedeConvertir && <p className="mt-1 text-xs text-neutral-600">{presupuesto.estado !== "ACEPTADO" ? "Debe estar aceptado." : totalPresupuesto <= 0 ? "El importe debe ser superior a cero." : `Faltan ${formatCurrency(falta)} para alcanzar el anticipo.`}</p>}</div>}
                     </td>
                   </tr>
                 );

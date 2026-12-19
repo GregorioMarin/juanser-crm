@@ -34,6 +34,7 @@ function tipoActividadLabel(tipo: string) {
     IMAGEN_CLIENTE_SUBIDA: "Imagen de cliente subida",
     IMAGEN_JUANSER_SUBIDA: "Imagen Juanser subida",
     CLIENTE_CONVERTIDO_TRABAJO: "Cliente convertido en trabajo",
+    CLIENTE_CONVERTIDO_DESDE_PRESUPUESTO: "Solicitud convertida en cliente",
   };
 
   return labels[tipo] ?? tipo;

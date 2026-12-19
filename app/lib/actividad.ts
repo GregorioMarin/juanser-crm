@@ -12,7 +12,8 @@ export type ActividadClienteTipo =
   | "SEGUIMIENTO_CREADO"
   | "IMAGEN_CLIENTE_SUBIDA"
   | "IMAGEN_JUANSER_SUBIDA"
-  | "CLIENTE_CONVERTIDO_TRABAJO";
+  | "CLIENTE_CONVERTIDO_TRABAJO"
+  | "CLIENTE_CONVERTIDO_DESDE_PRESUPUESTO";
 
 export async function registrarActividadCliente({
   clienteId,
