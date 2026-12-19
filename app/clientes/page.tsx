@@ -21,14 +21,14 @@ import {
 } from "@/app/clientes/estados";
 import { LocalidadField } from "@/app/clientes/localidad-field";
 import { localidades } from "@/app/clientes/localidades";
-import { countCitasPendientes } from "@/app/citas/data";
 import {
-  motivoRechazoToParam,
   motivosRechazo,
 } from "@/app/clientes/motivos-rechazo";
 import { registrarActividadCliente } from "@/app/lib/actividad";
 import { prisma } from "@/app/lib/prisma";
 import { Prisma } from "@/app/generated/prisma/client";
+import { EntradaConversionDialog } from "@/app/clientes/entrada-conversion-dialog";
+import { registrarEntradaYConvertirDesdeListado } from "@/app/clientes/actions";
 
 const origenesContacto = [
   "WhatsApp",
@@ -226,27 +226,15 @@ async function createCliente(formData: FormData) {
   revalidatePath("/clientes/perdidos");
 }
 
-async function clasificarCliente(formData: FormData) {
-  "use server";
-  const id = Number(formData.get("clienteId"));
-  if (!Number.isInteger(id) || id < 1) throw new Error("Ficha inválida.");
-  const cliente = await prisma.cliente.findUnique({ where: { id }, select: { id: true, clasificacion: true, fechaConversion: true } });
-  if (!cliente) throw new Error("Ficha no encontrada.");
-  if (cliente.fechaConversion) throw new Error("Una ficha convertida desde un presupuesto no se puede reclasificar.");
-  const next = cliente.clasificacion === "CLIENTE" ? "PRESUPUESTO" : "CLIENTE";
-  await prisma.cliente.update({ where: { id }, data: { clasificacion: next, fechaConversion: next === "CLIENTE" ? new Date() : null } });
-  await registrarActividadCliente({ clienteId: id, tipo: "ESTADO_CAMBIADO", descripcion: next === "CLIENTE" ? "Ficha clasificada manualmente como cliente" : "Ficha reclasificada como solicitud de presupuesto" });
-  revalidatePath("/clientes");
-  revalidatePath(`/clientes/${id}`);
-}
-
 async function getClientes(
   query: string,
   estadoComercial: EstadoComercial | null,
   estadoProduccion: EstadoProduccion | null,
   vistaClientes: boolean,
 ) {
-  const andFilters: Prisma.ClienteWhereInput[] = [vistaClientes ? { clasificacion: "CLIENTE" } : { OR: [{ clasificacion: "PRESUPUESTO" }, { estadoProduccion: { not: estadoProduccionNoAplica } }] }];
+  const andFilters: Prisma.ClienteWhereInput[] = [vistaClientes
+    ? { clasificacion: "CLIENTE", fechaConversion: { not: null }, actividades: { some: { tipo: "CLIENTE_CONVERTIDO_DESDE_PRESUPUESTO" } } }
+    : { OR: [{ clasificacion: "PRESUPUESTO" }, { estadoProduccion: { not: estadoProduccionNoAplica } }] }];
 
   if (query) {
     andFilters.push({
@@ -277,192 +265,13 @@ async function getClientes(
 
   return prisma.cliente.findMany({
     where: andFilters.length > 0 ? { AND: andFilters } : {},
-    orderBy: { fechaAlta: "desc" },
-  });
-}
-
-function startOfToday() {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return today;
-}
-
-function endOfToday() {
-  const today = new Date();
-  today.setHours(23, 59, 59, 999);
-  return today;
-}
-
-async function getSeguimientosPendientes() {
-  return prisma.cliente.findMany({
-    where: {
-      fechaSeguimiento: {
-        lte: endOfToday(),
-      },
-      estado: {
-        not: "PERDIDO",
-      },
-    },
-    orderBy: { fechaSeguimiento: "asc" },
-    select: {
-      id: true,
-      nombre: true,
-      telefono: true,
-      estado: true,
-      fechaSeguimiento: true,
+    orderBy: vistaClientes ? { fechaConversion: "desc" } : { fechaAlta: "desc" },
+    include: {
+      presupuestos: { orderBy: { fecha: "desc" }, include: { pagosCuenta: true } },
+      pagosCuenta: true,
+      actividades: { where: { tipo: "CLIENTE_CONVERTIDO_DESDE_PRESUPUESTO" }, select: { id: true } },
     },
   });
-}
-
-async function getSeguimientosFuturos() {
-  return prisma.cliente.findMany({
-    where: {
-      fechaSeguimiento: {
-        gt: endOfToday(),
-      },
-      estado: {
-        not: "PERDIDO",
-      },
-    },
-    orderBy: { fechaSeguimiento: "asc" },
-    select: {
-      id: true,
-      nombre: true,
-      telefono: true,
-      estado: true,
-      fechaSeguimiento: true,
-    },
-  });
-}
-
-async function getResumen() {
-  const [
-    pendienteDarPrecio,
-    citaPendiente,
-    pendienteRespuesta,
-    aceptados,
-    perdidos,
-    noAplica,
-    pendientePago50,
-    pendientePedirMateriales,
-    pendienteFabricar,
-    enFabricacion,
-    pendienteInstalacion,
-    finalizados,
-    clientesParaTotales,
-    importeAceptadoTotal,
-    perdidosPorMotivo,
-    clientesPerdidosPorMotivo,
-  ] = await Promise.all([
-    prisma.cliente.count({ where: { estado: "PENDIENTE_DAR_PRECIO" } }),
-    countCitasPendientes(),
-    prisma.cliente.count({ where: { estado: "PENDIENTE_RESPUESTA" } }),
-    prisma.cliente.count({ where: { estado: "ACEPTADO" } }),
-    prisma.cliente.count({ where: { estado: "PERDIDO" } }),
-    prisma.cliente.count({
-      where: {
-        OR: [
-          { estadoProduccion: estadoProduccionNoAplica },
-          { estado: { not: "ACEPTADO" } },
-        ],
-      },
-    }),
-    prisma.cliente.count({
-      where: { estado: "ACEPTADO", estadoProduccion: "PENDIENTE_PAGO_50" },
-    }),
-    prisma.cliente.count({
-      where: {
-        estado: "ACEPTADO",
-        estadoProduccion: "PENDIENTE_PEDIR_MATERIALES",
-      },
-    }),
-    prisma.cliente.count({
-      where: { estado: "ACEPTADO", estadoProduccion: "PENDIENTE_FABRICAR" },
-    }),
-    prisma.cliente.count({
-      where: { estado: "ACEPTADO", estadoProduccion: "EN_FABRICACION" },
-    }),
-    prisma.cliente.count({
-      where: { estado: "ACEPTADO", estadoProduccion: "PENDIENTE_INSTALACION" },
-    }),
-    prisma.cliente.count({
-      where: { estado: "ACEPTADO", estadoProduccion: "FINALIZADO" },
-    }),
-    prisma.cliente.findMany({
-      select: {
-        presupuestos: {
-          select: {
-            totalConIva: true,
-          },
-        },
-      },
-    }),
-    prisma.cliente.aggregate({ _sum: { importeAceptado: true } }),
-    prisma.cliente.groupBy({
-      by: ["motivoRechazo"],
-      where: {
-        estado: "PERDIDO",
-        motivoRechazo: {
-          not: null,
-        },
-      },
-      _count: { _all: true },
-      orderBy: { _count: { motivoRechazo: "desc" } },
-    }),
-    prisma.cliente.findMany({
-      where: {
-        estado: "PERDIDO",
-        motivoRechazo: {
-          not: null,
-        },
-      },
-      orderBy: { fechaAlta: "desc" },
-      select: {
-        id: true,
-        motivoRechazo: true,
-      },
-    }),
-  ]);
-  const totalPresupuestado = clientesParaTotales.reduce(
-    (total, cliente) =>
-      total +
-      cliente.presupuestos.reduce(
-        (clienteTotal, presupuesto) =>
-          clienteTotal + Number(presupuesto.totalConIva),
-        0,
-      ),
-    0,
-  );
-
-  const perdidosPorMotivoConDestino = perdidosPorMotivo.map((item) => {
-    const clientesDelMotivo = clientesPerdidosPorMotivo.filter((cliente) => {
-      return cliente.motivoRechazo === item.motivoRechazo;
-    });
-    const clienteUnico = clientesDelMotivo.length === 1 ? clientesDelMotivo[0] : null;
-
-    return {
-      ...item,
-      clienteIdUnico: clienteUnico?.id ?? null,
-    };
-  });
-
-  return {
-    pendienteDarPrecio,
-    citaPendiente,
-    pendienteRespuesta,
-    aceptados,
-    perdidos,
-    noAplica,
-    pendientePago50,
-    pendientePedirMateriales,
-    pendienteFabricar,
-    enFabricacion,
-    pendienteInstalacion,
-    finalizados,
-    totalPresupuestado,
-    importeAceptadoTotal: importeAceptadoTotal._sum.importeAceptado,
-    perdidosPorMotivo: perdidosPorMotivoConDestino,
-  };
 }
 
 type Cliente = Awaited<ReturnType<typeof getClientes>>[number];
@@ -485,12 +294,6 @@ type ClienteFormDefaults = {
   motivoRechazo?: string | null;
   observaciones?: string | null;
 };
-type SeguimientoPendiente = Awaited<
-  ReturnType<typeof getSeguimientosPendientes>
->[number];
-type SeguimientoFuturo = Awaited<ReturnType<typeof getSeguimientosFuturos>>[number];
-type Resumen = Awaited<ReturnType<typeof getResumen>>;
-
 function Field({
   label,
   name,
@@ -804,296 +607,18 @@ function EstadoBadge({
   );
 }
 
-function isVencido(date?: Date | null) {
-  return Boolean(date && date < startOfToday());
-}
-
-function EmptyState({ hasFilters }: { hasFilters: boolean }) {
+function EmptyState({ hasFilters, vistaClientes }: { hasFilters: boolean; vistaClientes: boolean }) {
   return (
     <div className="rounded-md border border-dashed border-neutral-300 bg-white p-8 text-center">
       <p className="text-base font-semibold text-neutral-950">
-        {hasFilters ? "No hay clientes con esos filtros" : "Todavia no hay clientes"}
+        {hasFilters ? "No hay registros con esos filtros" : vistaClientes ? "Todavía no hay clientes convertidos" : "Todavía no hay solicitudes"}
       </p>
       <p className="mt-2 text-sm text-neutral-500">
         {hasFilters
-          ? "Prueba con otra busqueda o cambia los estados seleccionados."
-          : "Crea el primer registro desde el formulario superior."}
+          ? "Prueba con otra búsqueda."
+          : vistaClientes ? "Los clientes aparecerán aquí al convertir una solicitud desde Presupuestos." : "Crea la primera solicitud con el formulario superior."}
       </p>
     </div>
-  );
-}
-
-function SeguimientosPendientes({
-  clientes,
-}: {
-  clientes: SeguimientoPendiente[];
-}) {
-  return (
-    <section className="rounded-md border border-neutral-300 bg-white shadow-sm">
-      <div className="flex flex-col gap-2 border-b border-neutral-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-neutral-950">
-            Seguimientos pendientes
-          </h2>
-          <p className="mt-1 text-sm text-neutral-500">
-            Clientes con seguimiento para hoy o ya vencido.
-          </p>
-        </div>
-        <span className="text-sm font-semibold text-neutral-700">
-          {clientes.length} pendientes
-        </span>
-      </div>
-
-      {clientes.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead className="bg-neutral-100 text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
-              <tr>
-                <th className="px-4 py-3">Cliente</th>
-                <th className="px-4 py-3">Telefono</th>
-                <th className="px-4 py-3">Estado</th>
-                <th className="px-4 py-3">Seguimiento</th>
-                <th className="px-4 py-3 text-right">Ficha</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-200">
-              {clientes.map((cliente) => {
-                const vencido = isVencido(cliente.fechaSeguimiento);
-
-                return (
-                  <tr
-                    key={cliente.id}
-                    className={vencido ? "bg-rose-50 align-top" : "align-top"}
-                  >
-                    <td className="px-4 py-4">
-                      <Link
-                        href={`/clientes/${cliente.id}`}
-                        className="font-semibold text-neutral-950 transition hover:text-emerald-800"
-                      >
-                        {cliente.nombre}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-4 text-neutral-700">
-                      <PhoneContactActions telefono={cliente.telefono} />
-                    </td>
-                    <td className="px-4 py-4">
-                      <EstadoBadge estado={cliente.estado} tipo="comercial" />
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-4">
-                      <span
-                        className={
-                          vencido
-                            ? "inline-flex rounded-full bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-900 ring-1 ring-rose-200"
-                            : "text-neutral-700"
-                        }
-                      >
-                        {formatDate(cliente.fechaSeguimiento)}
-                        {vencido ? " - Urgente" : ""}
-                      </span>
-                    </td>
-                    <td className="px-4 py-4 text-right">
-                      <Link
-                        href={`/clientes/${cliente.id}`}
-                        className="inline-flex h-9 items-center justify-center rounded-md border border-neutral-300 px-3 text-sm font-semibold text-neutral-800 transition hover:bg-neutral-100"
-                      >
-                        Ver ficha
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="px-5 py-6 text-sm text-neutral-500">
-          No hay seguimientos pendientes para hoy.
-        </p>
-      )}
-    </section>
-  );
-}
-
-function SeguimientosFuturos({ clientes }: { clientes: SeguimientoFuturo[] }) {
-  return (
-    <section className="rounded-md border border-neutral-300 bg-white shadow-sm">
-      <div className="flex flex-col gap-2 border-b border-neutral-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-neutral-950">
-            Seguimientos futuros
-          </h2>
-          <p className="mt-1 text-sm text-neutral-500">
-            Proximas llamadas, visitas o revisiones comerciales.
-          </p>
-        </div>
-        <span className="text-sm font-semibold text-neutral-700">
-          {clientes.length} futuros
-        </span>
-      </div>
-
-      {clientes.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead className="bg-neutral-100 text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
-              <tr>
-                <th className="px-4 py-3">Cliente</th>
-                <th className="px-4 py-3">Telefono</th>
-                <th className="px-4 py-3">Estado</th>
-                <th className="px-4 py-3">Seguimiento</th>
-                <th className="px-4 py-3 text-right">Ficha</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-200">
-              {clientes.map((cliente) => (
-                <tr key={cliente.id} className="align-top">
-                  <td className="px-4 py-4">
-                    <Link
-                      href={`/clientes/${cliente.id}`}
-                      className="font-semibold text-neutral-950 transition hover:text-emerald-800"
-                    >
-                      {cliente.nombre}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-4 text-neutral-700">
-                    <PhoneContactActions telefono={cliente.telefono} />
-                  </td>
-                  <td className="px-4 py-4">
-                    <EstadoBadge estado={cliente.estado} tipo="comercial" />
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-4 text-neutral-700">
-                    {formatDate(cliente.fechaSeguimiento)}
-                  </td>
-                  <td className="px-4 py-4 text-right">
-                    <Link
-                      href={`/clientes/${cliente.id}`}
-                      className="inline-flex h-9 items-center justify-center rounded-md border border-neutral-300 px-3 text-sm font-semibold text-neutral-800 transition hover:bg-neutral-100"
-                    >
-                      Ver ficha
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="px-5 py-6 text-sm text-neutral-500">
-          No hay seguimientos futuros programados.
-        </p>
-      )}
-    </section>
-  );
-}
-
-function ResumenComercial({ resumen }: { resumen: Resumen }) {
-  const comerciales = [
-    ["Pendiente dar precio", resumen.pendienteDarPrecio],
-    ["Citas pendientes", resumen.citaPendiente],
-    ["Pendiente respuesta", resumen.pendienteRespuesta],
-    ["Aceptados", resumen.aceptados],
-    ["Perdidos", resumen.perdidos],
-  ] as const;
-  const produccion = [
-    ["No aplica", resumen.noAplica],
-    ["Pago 50%", resumen.pendientePago50],
-    ["Pedir materiales", resumen.pendientePedirMateriales],
-    ["Empezar a fabricar", resumen.pendienteFabricar],
-    ["En fabricacion", resumen.enFabricacion],
-    ["Instalacion", resumen.pendienteInstalacion],
-    ["Finalizados", resumen.finalizados],
-  ] as const;
-  const negocio = [
-    ["Total presupuestado", formatCurrency(resumen.totalPresupuestado)],
-    ["Importe aceptado", formatCurrency(resumen.importeAceptadoTotal)],
-  ] as const;
-
-  return (
-    <section className="grid gap-3">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {comerciales.map(([label, value]) => (
-          <div
-            key={label}
-            className="rounded-md border border-neutral-300 bg-white px-4 py-3 shadow-sm"
-          >
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
-              {label}
-            </p>
-            <p className="mt-2 text-2xl font-semibold text-neutral-950">{value}</p>
-          </div>
-        ))}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
-        {produccion.map(([label, value]) => (
-          <div
-            key={label}
-            className="rounded-md border border-neutral-300 bg-white px-4 py-3 shadow-sm"
-          >
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
-              {label}
-            </p>
-            <p className="mt-2 text-2xl font-semibold text-neutral-950">{value}</p>
-          </div>
-        ))}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {negocio.map(([label, value]) => (
-          <div
-            key={label}
-            className="rounded-md border border-neutral-300 bg-white px-4 py-3 shadow-sm"
-          >
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
-              {label}
-            </p>
-            <p className="mt-2 text-2xl font-semibold text-neutral-950">{value}</p>
-          </div>
-        ))}
-      </div>
-      <div className="rounded-md border border-neutral-300 bg-white p-4 shadow-sm">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-sm font-semibold uppercase tracking-[0.12em] text-neutral-500">
-            Clientes perdidos por motivo
-          </h2>
-          <span className="text-sm font-semibold text-neutral-700">
-            {resumen.perdidosPorMotivo.reduce(
-              (total, item) => total + item._count._all,
-              0,
-            )}{" "}
-            perdidos
-          </span>
-        </div>
-        {resumen.perdidosPorMotivo.length > 0 ? (
-          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {resumen.perdidosPorMotivo.map((item) => {
-              const motivo = item.motivoRechazo ?? "Sin motivo";
-              const href = item.clienteIdUnico
-                ? `/clientes/${item.clienteIdUnico}`
-                : `/clientes/perdidos?motivo=${encodeURIComponent(
-                    motivoRechazoToParam(motivo),
-                  )}`;
-
-              return (
-                <Link
-                  key={motivo}
-                  href={href}
-                  className="group cursor-pointer rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-emerald-200"
-                >
-                  <p className="text-sm font-semibold text-neutral-950 transition group-hover:text-emerald-900">
-                    {motivo}
-                  </p>
-                  <p className="mt-1 text-sm text-neutral-500 transition group-hover:text-emerald-800">
-                    {item._count._all} clientes
-                  </p>
-                </Link>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="mt-3 text-sm text-neutral-500">
-            Todavia no hay clientes perdidos.
-          </p>
-        )}
-      </div>
-    </section>
   );
 }
 
@@ -1331,12 +856,7 @@ function ClientesTable({ clientes, vistaClientes }: { clientes: Cliente[]; vista
                   >
                     Editar
                   </Link>
-                  <form action={clasificarCliente}>
-                    <input type="hidden" name="clienteId" value={cliente.id} />
-                    <button className="inline-flex h-9 items-center justify-center rounded-md bg-emerald-700 px-3 text-sm font-semibold text-white hover:bg-emerald-800">
-                      {cliente.clasificacion === "CLIENTE" ? "Mover a presupuestos" : "Clasificar como cliente"}
-                    </button>
-                  </form>
+                  {!vistaClientes && cliente.clasificacion === "PRESUPUESTO" ? <ConversionButton cliente={cliente} /> : null}
                   <DeleteClienteForm clienteId={cliente.id} />
                 </div>
               </td>
@@ -1346,6 +866,51 @@ function ClientesTable({ clientes, vistaClientes }: { clientes: Cliente[]; vista
       </table>
     </div>
   );
+}
+
+function amount(value: unknown) {
+  return Number(value) || 0;
+}
+
+function customerTotals(cliente: Cliente) {
+  const accepted = cliente.presupuestos.filter((quote) => quote.estado === "ACEPTADO" || quote.estado === "INSTALADO");
+  const total = accepted.reduce((sum, quote) => sum + (amount(quote.totalConIva) || amount(quote.importe)), 0) || amount(cliente.importeAceptado);
+  const linkedPaid = accepted.reduce((sum, quote) => sum + quote.pagosCuenta.reduce((quoteSum, payment) => quoteSum + amount(payment.importe), 0), 0);
+  const unlinkedPaid = cliente.presupuestos.length === 1 ? cliente.pagosCuenta.filter((payment) => payment.presupuestoId === null).reduce((sum, payment) => sum + amount(payment.importe), 0) : 0;
+  const paid = linkedPaid + unlinkedPaid;
+  return { total, paid, pending: Math.max(0, total - paid) };
+}
+
+function CustomersTable({ clientes }: { clientes: Cliente[] }) {
+  return <div className="hidden overflow-x-auto rounded-md border border-neutral-300 bg-white shadow-sm lg:block">
+    <table className="w-full table-fixed border-collapse text-left text-sm">
+      <colgroup><col className="w-32" /><col /><col className="w-40" /><col className="w-40" /><col className="w-36" /><col className="w-36" /><col className="w-36" /><col className="w-36" /></colgroup>
+      <thead className="bg-neutral-100 text-xs font-semibold uppercase tracking-wide text-neutral-500"><tr><th className="px-3 py-3">Conversión</th><th className="px-3 py-3">Nombre</th><th className="px-3 py-3">Teléfono</th><th className="px-3 py-3">Localidad</th><th className="px-3 py-3">Importe total</th><th className="px-3 py-3">Cobrado</th><th className="px-3 py-3">Pendiente</th><th className="px-3 py-3">Acciones</th></tr></thead>
+      <tbody className="divide-y divide-neutral-200">{clientes.map((cliente) => { const totals = customerTotals(cliente); return <tr key={cliente.id}>
+        <td className="px-3 py-4 text-neutral-700">{formatDate(cliente.fechaConversion)}</td>
+        <td className="px-3 py-4"><Link className="font-semibold text-neutral-950 hover:text-emerald-800" href={`/clientes/${cliente.id}`}>{cliente.nombre}</Link></td>
+        <td className="px-3 py-4"><PhoneContactActions telefono={cliente.telefono} /></td>
+        <td className="px-3 py-4">{cliente.localidad || "-"}</td>
+        <td className="whitespace-nowrap px-3 py-4">{formatCurrency(totals.total)}</td>
+        <td className="whitespace-nowrap px-3 py-4 font-semibold text-emerald-800">{formatCurrency(totals.paid)}</td>
+        <td className="whitespace-nowrap px-3 py-4 font-semibold text-amber-800">{formatCurrency(totals.pending)}</td>
+        <td className="px-3 py-4"><Link className="rounded-md border border-neutral-300 px-3 py-2 text-sm font-semibold" href={`/clientes/${cliente.id}`}>Ver ficha</Link></td>
+      </tr>; })}</tbody>
+    </table>
+  </div>;
+}
+
+function CustomersCards({ clientes }: { clientes: Cliente[] }) {
+  return <div className="grid gap-3 lg:hidden">{clientes.map((cliente) => { const totals = customerTotals(cliente); return <article key={cliente.id} className="grid gap-3 rounded-md border border-neutral-300 bg-white p-4 shadow-sm">
+    <div className="flex justify-between gap-3"><div><Link className="font-semibold text-neutral-950" href={`/clientes/${cliente.id}`}>{cliente.nombre}</Link><p className="mt-1 text-xs text-neutral-500">Conversión {formatDate(cliente.fechaConversion)}</p></div><Link className="text-sm font-semibold text-emerald-800" href={`/clientes/${cliente.id}`}>Ver ficha</Link></div>
+    <dl className="grid grid-cols-2 gap-3 text-sm"><div><dt className="text-neutral-500">Teléfono</dt><dd><PhoneContactActions telefono={cliente.telefono} /></dd></div><div><dt className="text-neutral-500">Localidad</dt><dd>{cliente.localidad || "-"}</dd></div><div><dt className="text-neutral-500">Importe total</dt><dd>{formatCurrency(totals.total)}</dd></div><div><dt className="text-neutral-500">Cobrado</dt><dd className="font-semibold text-emerald-800">{formatCurrency(totals.paid)}</dd></div><div><dt className="text-neutral-500">Pendiente</dt><dd className="font-semibold text-amber-800">{formatCurrency(totals.pending)}</dd></div></dl>
+  </article>; })}</div>;
+}
+
+function ConversionButton({ cliente }: { cliente: Cliente }) {
+  const quotes = cliente.presupuestos.map((quote) => ({ id: quote.id, numero: quote.numero, estado: quote.estado, importe: amount(quote.totalConIva) || amount(quote.importe), pagos: quote.pagosCuenta.reduce((sum, payment) => sum + amount(payment.importe), 0) }));
+  const unassigned = cliente.pagosCuenta.filter((payment) => payment.presupuestoId === null).reduce((sum, payment) => sum + amount(payment.importe), 0);
+  return <EntradaConversionDialog action={registrarEntradaYConvertirDesdeListado} clienteId={cliente.id} nombre={cliente.nombre} presupuestos={quotes} legacyTotal={amount(cliente.importeAceptado) || amount(cliente.presupuesto)} pagosSinPresupuesto={unassigned} countPresupuestos={quotes.length} />;
 }
 
 function ClientesCards({ clientes, vistaClientes }: { clientes: Cliente[]; vistaClientes: boolean }) {
@@ -1381,12 +946,7 @@ function ClientesCards({ clientes, vistaClientes }: { clientes: Cliente[]; vista
           <div className="mt-4">
             <ClienteDetails cliente={cliente} vistaClientes={vistaClientes} />
           </div>
-          <form action={clasificarCliente} className="mt-4">
-            <input type="hidden" name="clienteId" value={cliente.id} />
-            <button className="rounded-md bg-emerald-700 px-3 py-2 text-sm font-semibold text-white">
-              {cliente.clasificacion === "CLIENTE" ? "Mover a presupuestos" : "Clasificar como cliente"}
-            </button>
-          </form>
+          {!vistaClientes && cliente.clasificacion === "PRESUPUESTO" ? <ConversionButton cliente={cliente} /> : null}
           {cliente.observaciones ? (
             <p className="mt-4 border-t border-neutral-200 pt-4 text-sm text-neutral-700">
               {cliente.observaciones}
@@ -1419,6 +979,7 @@ type ClientesPageProps = {
     estadoComercial?: string | string[];
     estadoProduccion?: string | string[];
     vista?: string | string[];
+    convertido?: string | string[];
   }>;
 };
 
@@ -1464,12 +1025,7 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
     : null;
   const vistaClientes = searchParamString(params.vista) === "clientes";
   const clienteDefaults = clienteDefaultsFromParams(params);
-  const [clientes, panelClientes] = await Promise.all([
-    getClientes(query, estadoComercial, estadoProduccion, vistaClientes),
-    vistaClientes
-      ? Promise.all([getResumen(), getSeguimientosPendientes(), getSeguimientosFuturos()])
-      : null,
-  ]);
+  const clientes = await getClientes(query, estadoComercial, estadoProduccion, vistaClientes);
 
   return (
     <main className="min-h-screen bg-neutral-100 px-5 py-6 text-neutral-950 sm:px-8">
@@ -1494,16 +1050,9 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
         {successFromParam(params.clienteEliminado) ? (
           <ClienteEliminadoMessage />
         ) : null}
+        {vistaClientes && successFromParam(params.convertido) ? <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">Entrada registrada y cliente convertido correctamente.</p> : null}
 
-        {panelClientes && (
-          <>
-            <ResumenComercial resumen={panelClientes[0]} />
-            <SeguimientosPendientes clientes={panelClientes[1]} />
-            <SeguimientosFuturos clientes={panelClientes[2]} />
-          </>
-        )}
-
-        <section className="rounded-md border border-neutral-300 bg-white p-5 shadow-sm">
+        {!vistaClientes && <section className="rounded-md border border-neutral-300 bg-white p-5 shadow-sm">
           <div className="mb-5">
             <h2 className="text-lg font-semibold text-neutral-950">
               {vistaClientes ? "Nuevo cliente" : "Nueva solicitud de presupuesto"}
@@ -1515,31 +1064,26 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
             submitLabel={vistaClientes ? "Crear cliente" : "Crear solicitud"}
             vistaClientes={vistaClientes}
           />
-        </section>
+        </section>}
 
-        <section className="grid gap-4">
-          <div className={vistaClientes ? "grid gap-3 md:grid-cols-[1fr_minmax(320px,520px)] md:items-end" : "grid gap-3"}>
-            <div>
-              <h2 className="text-lg font-semibold text-neutral-950">{vistaClientes ? "Listado" : "Listado de presupuestos"}</h2>
-              {vistaClientes && <p className="mt-1 text-sm text-neutral-500">
-                Tabla por fecha, estado comercial, producción y seguimiento.
-              </p>}
-            </div>
-            <SearchForm
+        <section className={vistaClientes ? "grid gap-4" : "grid gap-4"}>
+          <div className={vistaClientes ? "grid gap-3" : "grid gap-3 md:grid-cols-[1fr_minmax(320px,520px)] md:items-end"}>
+            {!vistaClientes && <h2 className="text-lg font-semibold text-neutral-950">Listado de presupuestos</h2>}
+            {vistaClientes ? <form action="/clientes" className="flex gap-2"><input type="hidden" name="vista" value="clientes" /><input className={inputClass} name="q" type="search" defaultValue={query} placeholder="Buscar clientes" /><button className="rounded-md bg-neutral-950 px-4 text-sm font-semibold text-white">Buscar</button></form> : <SearchForm
               query={query}
               estadoComercial={estadoComercial}
               estadoProduccion={estadoProduccion}
               vistaClientes={vistaClientes}
-            />
+            />}
           </div>
           {clientes.length > 0 ? (
             <>
-              <ClientesTable clientes={clientes} vistaClientes={vistaClientes} />
-              <ClientesCards clientes={clientes} vistaClientes={vistaClientes} />
+              {vistaClientes ? <><CustomersTable clientes={clientes} /><CustomersCards clientes={clientes} /></> : <><ClientesTable clientes={clientes} vistaClientes={false} /><ClientesCards clientes={clientes} vistaClientes={false} /></>}
             </>
           ) : (
             <EmptyState
               hasFilters={Boolean(query || estadoComercial || estadoProduccion)}
+              vistaClientes={vistaClientes}
             />
           )}
         </section>
