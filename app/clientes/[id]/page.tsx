@@ -1457,17 +1457,22 @@ function ClienteEditForm({ cliente }: { cliente: ClienteDetalle }) {
       id="editar-cliente"
       className="rounded-md border border-neutral-300 bg-white p-5 shadow-sm"
     >
-      <div className="mb-4">
+      <div className="mb-3">
         <h2 className="text-xl font-semibold text-neutral-950">
           Editar cliente
         </h2>
-        <p className="mt-1 text-sm text-neutral-500">
-          Datos comerciales, fechas, presupuesto y observaciones.
-        </p>
       </div>
-      <form action={updateClienteFicha} className="grid gap-4">
+      <form action={updateClienteFicha} className="grid gap-3">
         <input type="hidden" name="clienteId" value={cliente.id} />
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <input type="hidden" name="origenContacto" value={cliente.origenContacto ?? "WhatsApp"} />
+        <input type="hidden" name="tipoCliente" value={cliente.tipoCliente ?? "Usuario final"} />
+        <input type="hidden" name="presupuesto" value={currencyInputValue(cliente.presupuesto)} />
+        <input type="hidden" name="importeAceptado" value={currencyInputValue(cliente.importeAceptado)} />
+        <input type="hidden" name="fechaAlta" value={toDateInputValue(cliente.fechaAlta)} />
+        <input type="hidden" name="fechaSeguimiento" value={toDateInputValue(cliente.fechaSeguimiento)} />
+        <input type="hidden" name="fechaMedicion" value={toDateInputValue(cliente.fechaMedicion)} />
+        <input type="hidden" name="fechaInstalacion" value={toDateInputValue(cliente.fechaInstalacion)} />
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           <label className="flex flex-col gap-1.5">
             <span className={labelClass}>Nombre</span>
             <input
@@ -1508,99 +1513,28 @@ function ClienteEditForm({ cliente }: { cliente: ClienteDetalle }) {
             localidades={localidades}
             defaultValue={cliente.localidad}
           />
-          <SelectField
-            label="Origen del contacto"
-            name="origenContacto"
-            options={origenesContacto}
-            defaultValue={cliente.origenContacto}
-          />
-          <SelectField
-            label="Tipo de cliente"
-            name="tipoCliente"
-            options={tiposCliente}
-            defaultValue={displayTipoCliente(cliente)}
-          />
-          <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>Presupuesto</span>
-            <input
-              className={inputClass}
-              name="presupuesto"
-              type="number"
-              min="0"
-              step="0.01"
-              defaultValue={currencyInputValue(cliente.presupuesto)}
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>Importe aceptado</span>
-            <input
-              className={inputClass}
-              name="importeAceptado"
-              type="number"
-              min="0"
-              step="0.01"
-              defaultValue={currencyInputValue(cliente.importeAceptado)}
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>Fecha de alta</span>
-            <input
-              className={inputClass}
-              name="fechaAlta"
-              type="date"
-              defaultValue={toDateInputValue(cliente.fechaAlta)}
-              required
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>Fecha de seguimiento</span>
-            <input
-              className={inputClass}
-              name="fechaSeguimiento"
-              type="date"
-              defaultValue={toDateInputValue(cliente.fechaSeguimiento)}
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>Fecha de medicion</span>
-            <input
-              className={inputClass}
-              name="fechaMedicion"
-              type="date"
-              defaultValue={toDateInputValue(cliente.fechaMedicion)}
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>Fecha de instalacion</span>
-            <input
-              className={inputClass}
-              name="fechaInstalacion"
-              type="date"
-              defaultValue={toDateInputValue(cliente.fechaInstalacion)}
-            />
-          </label>
-          <ClienteEstadoFields
-            estadosComerciales={estadosComerciales}
-            estadosProduccion={estadosProduccion}
-            motivosRechazo={motivosRechazo}
-            defaultEstadoComercial={cliente.estado}
-            defaultEstadoProduccion={cliente.estadoProduccion}
-            defaultMotivoRechazo={cliente.motivoRechazo}
-          />
         </div>
+        <ClienteEstadoFields
+          estadosComerciales={estadosComerciales}
+          estadosProduccion={estadosProduccion}
+          motivosRechazo={motivosRechazo}
+          defaultEstadoComercial={cliente.estado}
+          defaultEstadoProduccion={cliente.estadoProduccion}
+          defaultMotivoRechazo={cliente.motivoRechazo}
+        />
         <label className="flex flex-col gap-1.5">
-          <span className={labelClass}>Observaciones</span>
+          <span className={labelClass}>Observaciones internas</span>
           <textarea
-            className={`${inputClass} min-h-28 resize-y`}
+            className={`${inputClass} min-h-20 resize-y`}
             name="observaciones"
             defaultValue={cliente.observaciones ?? ""}
           />
         </label>
         <button
           type="submit"
-          className="inline-flex h-10 w-fit items-center justify-center rounded-md bg-emerald-700 px-4 text-sm font-semibold text-white transition hover:bg-emerald-800"
+      className="inline-flex h-10 w-fit items-center justify-center rounded-md bg-emerald-700 px-4 text-sm font-semibold text-white transition hover:bg-emerald-800"
         >
-          Guardar cliente
+          Guardar cambios
         </button>
       </form>
     </section>
@@ -1621,7 +1555,7 @@ function FotosGaleria({
   const archivos = cliente.fotos.filter((foto) => foto.tipo === tipo);
 
   return (
-    <section className="rounded-md border border-neutral-300 bg-white p-5 shadow-sm">
+    <section className="rounded-md border border-neutral-300 bg-white p-3 shadow-sm sm:p-4">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="text-xl font-semibold text-neutral-950">{title}</h2>
@@ -1648,11 +1582,10 @@ function FotosGaleria({
 }
 
 function PagosCuentaSection({ cliente }: { cliente: ClienteDetalle }) {
-  const resumen = resumenPagosCliente(cliente);
   const pagosSinAsociar = pagosSinPresupuesto(cliente);
 
   return (
-    <section className="rounded-md border border-neutral-300 bg-white p-5 shadow-sm">
+    <section id="pagos-cuenta" className="rounded-md border border-neutral-300 bg-white p-3 shadow-sm sm:p-4">
       <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="text-xl font-semibold text-neutral-950">Pagos a cuenta</h2>
@@ -1663,33 +1596,6 @@ function PagosCuentaSection({ cliente }: { cliente: ClienteDetalle }) {
         <span className="text-sm font-semibold text-neutral-700">
           {cliente.pagosCuenta.length} pagos
         </span>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-md border border-neutral-200 bg-neutral-50 px-4 py-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
-            Total presupuestado aceptado
-          </p>
-          <p className="mt-2 text-xl font-semibold text-neutral-950">
-            {formatCurrency(resumen.totalPresupuestadoAceptado)}
-          </p>
-        </div>
-        <div className="rounded-md border border-neutral-200 bg-neutral-50 px-4 py-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
-            Total pagado a cuenta
-          </p>
-          <p className="mt-2 text-xl font-semibold text-emerald-800">
-            {formatCurrency(resumen.totalPagadoCuenta)}
-          </p>
-        </div>
-        <div className="rounded-md border border-neutral-200 bg-neutral-50 px-4 py-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
-            Pendiente de cobro
-          </p>
-          <p className="mt-2 text-xl font-semibold text-neutral-950">
-            {formatCurrency(resumen.pendienteCobro)}
-          </p>
-        </div>
       </div>
 
       <form
@@ -1773,7 +1679,9 @@ function PagosCuentaSection({ cliente }: { cliente: ClienteDetalle }) {
         </div>
       ) : null}
 
-      <div className="mt-5 overflow-hidden rounded-md border border-neutral-200">
+      <details className="mt-4 rounded-md border border-neutral-200 p-3">
+        <summary className="cursor-pointer text-sm font-semibold text-neutral-900">Historial de pagos ({cliente.pagosCuenta.length})</summary>
+      <div className="mt-3 overflow-x-auto rounded-md border border-neutral-200">
         <table className="w-full border-collapse text-left text-sm">
           <thead className="bg-neutral-100 text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
             <tr>
@@ -1841,6 +1749,7 @@ function PagosCuentaSection({ cliente }: { cliente: ClienteDetalle }) {
           </tbody>
         </table>
       </div>
+      </details>
     </section>
   );
 }
@@ -2392,7 +2301,7 @@ function ClienteFicha({ cliente }: { cliente: ClienteDetalle }) {
         </div>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+      <div className="grid gap-3 lg:grid-cols-[1.2fr_0.8fr]">
         <div className="rounded-md border border-neutral-300 bg-white p-5 shadow-sm">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
@@ -2403,16 +2312,9 @@ function ClienteFicha({ cliente }: { cliente: ClienteDetalle }) {
                 Informacion comercial y contacto del cliente.
               </p>
             </div>
-            <div className="flex flex-col items-start gap-2 sm:items-end">
-              <EstadoBadge estado={cliente.estado} tipo="comercial" />
-              <EstadoBadge
-                estado={displayEstadoProduccion(cliente)}
-                tipo="produccion"
-              />
-            </div>
           </div>
 
-          <dl className="mt-5 grid gap-3 sm:grid-cols-2">
+          <dl className="mt-3 grid gap-3 sm:grid-cols-2">
             <DetailItem label="Nombre" value={cliente.nombre} />
             <DetailItem label="Telefono">
               <PhoneContactActions telefono={cliente.telefono} />
@@ -2422,64 +2324,13 @@ function ClienteFicha({ cliente }: { cliente: ClienteDetalle }) {
             </DetailItem>
             <DetailItem label="Direccion" value={cliente.direccion} />
             <DetailItem label="Localidad" value={cliente.localidad} />
-            <DetailItem
-              label="Origen del contacto"
-              value={cliente.origenContacto}
-            />
-            <DetailItem
-              label="Tipo de cliente"
-              value={displayTipoCliente(cliente)}
-            />
-            <DetailItem
-              label="Estado comercial"
-              value={estadoComercialLabel(cliente.estado)}
-            />
-            <DetailItem
-              label="Estado producción"
-              value={estadoProduccionLabel(displayEstadoProduccion(cliente))}
-            />
-            <DetailItem
-              label="Presupuesto"
-              value={formatCurrency(cliente.presupuesto)}
-            />
-            <DetailItem
-              label="Importe aceptado"
-              value={formatCurrency(cliente.importeAceptado)}
-            />
-            <DetailItem label="Fecha de alta" value={formatDate(cliente.fechaAlta)} />
-            <DetailItem
-              label="Fecha de seguimiento"
-              value={formatDate(cliente.fechaSeguimiento)}
-            />
-            <DetailItem
-              label="Fecha de medición"
-              value={formatDate(cliente.fechaMedicion)}
-            />
-            <DetailItem
-              label="Fecha de instalación"
-              value={formatDate(cliente.fechaInstalacion)}
-            />
-            {cliente.estado === estadoPerdido ? (
-              <DetailItem
-                label="Motivo de rechazo"
-                value={cliente.motivoRechazo}
-              />
-            ) : null}
-            <DetailItem label="Creado" value={formatDate(cliente.createdAt)} />
-            <DetailItem label="Actualizado" value={formatDate(cliente.updatedAt)} />
           </dl>
 
-          <div className="mt-4 rounded-md border border-neutral-200 bg-neutral-50 px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
-              Observaciones
-            </p>
-            <p className="mt-2 whitespace-pre-wrap text-sm text-neutral-800">
-              {cliente.observaciones || "-"}
-            </p>
-          </div>
         </div>
 
-        <div className="rounded-md border border-neutral-300 bg-white p-5 shadow-sm">
+        <details className="rounded-md border border-neutral-300 bg-white p-3 shadow-sm sm:p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-neutral-900">Seguimiento ({cliente.seguimientos.length})</summary>
+          <div className="mt-3">
           <h2 className="text-xl font-semibold text-neutral-950">Seguimientos</h2>
           <form action={addSeguimiento} className="mt-4 grid gap-3">
             <input type="hidden" name="clienteId" value={cliente.id} />
@@ -2533,16 +2384,39 @@ function ClienteFicha({ cliente }: { cliente: ClienteDetalle }) {
               </tbody>
             </table>
           </div>
-        </div>
+          </div>
+        </details>
       </div>
 
-      <CambiarEstadoForm cliente={cliente} />
+      {(() => {
+        const resumen = resumenPagosCliente(cliente);
+        const pendiente = Math.max(0, resumen.pendienteCobro);
+        return (
+          <section className="rounded-md border border-neutral-300 bg-white p-3 shadow-sm sm:p-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-md bg-neutral-50 px-3 py-2">
+                <p className="text-xs font-medium text-neutral-500">Total presupuestado</p>
+                <p className="mt-1 text-lg font-semibold text-neutral-950">{formatCurrency(resumen.totalPresupuestadoAceptado)}</p>
+              </div>
+              <div className="rounded-md bg-emerald-50 px-3 py-2">
+                <p className="text-xs font-medium text-emerald-700">Total cobrado</p>
+                <p className="mt-1 text-lg font-semibold text-emerald-800">{formatCurrency(resumen.totalPagadoCuenta)}</p>
+              </div>
+              <div className={`rounded-md px-3 py-2 ${pendiente > 0 ? "bg-rose-50" : "bg-emerald-50"}`}>
+                <p className={`text-xs font-medium ${pendiente > 0 ? "text-rose-700" : "text-emerald-700"}`}>Pendiente de cobro</p>
+                <p className={`mt-1 text-lg font-semibold ${pendiente > 0 ? "text-rose-800" : "text-emerald-800"}`}>{formatCurrency(pendiente)}</p>
+              </div>
+            </div>
+            <a href="#pagos-cuenta" className="mt-3 inline-flex h-9 items-center justify-center rounded-md bg-emerald-700 px-4 text-sm font-semibold text-white transition hover:bg-emerald-800">Registrar pago</a>
+          </section>
+        );
+      })()}
 
       <ClienteEditForm cliente={cliente} />
 
-      <ConvertirTrabajoTerminadoCard cliente={cliente} />
-
-      <section className="rounded-md border border-neutral-300 bg-white p-5 shadow-sm">
+      <details className="rounded-md border border-neutral-300 bg-white p-3 shadow-sm sm:p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-neutral-900">Documentos adjuntos ({cliente.fotos.length})</summary>
+      <section className="mt-3">
         <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2 className="text-xl font-semibold text-neutral-950">
@@ -2571,14 +2445,28 @@ function ClienteFicha({ cliente }: { cliente: ClienteDetalle }) {
         title="Propuestas de Juanser"
         subtitle="Renders IA, bocetos, disenos, videos, acabados y simulaciones."
       />
+      </details>
 
       <PagosCuentaSection cliente={cliente} />
 
-      <FacturasVentaSection cliente={cliente} />
+      <details className="rounded-md border border-neutral-300 bg-white p-3 shadow-sm sm:p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-neutral-900">Facturas ({cliente.facturasVenta.length})</summary>
+        <div className="mt-3"><FacturasVentaSection cliente={cliente} /></div>
+      </details>
 
-      <PresupuestosSection cliente={cliente} />
+      <details className="rounded-md border border-neutral-300 bg-white p-3 shadow-sm sm:p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-neutral-900">Presupuestos asociados ({cliente.presupuestos.length})</summary>
+        <div className="mt-3"><PresupuestosSection cliente={cliente} /></div>
+      </details>
 
-      <HistorialActividad cliente={cliente} />
+      <details className="rounded-md border border-neutral-300 bg-white p-3 shadow-sm sm:p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-neutral-900">Seguimiento e historial ({cliente.seguimientos.length})</summary>
+        <div className="mt-3"><HistorialActividad cliente={cliente} /></div>
+      </details>
+      <details className="rounded-md border border-neutral-300 bg-white p-3 shadow-sm sm:p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-neutral-900">Trabajo terminado</summary>
+        <div className="mt-3"><ConvertirTrabajoTerminadoCard cliente={cliente} /></div>
+      </details>
     </section>
   );
 }
@@ -2637,12 +2525,6 @@ export default async function ClientePage({
               className="inline-flex h-10 items-center justify-center rounded-md bg-emerald-700 px-4 text-sm font-semibold text-white transition hover:bg-emerald-800"
             >
               Editar cliente
-            </a>
-            <a
-              href="#cambiar-estado"
-              className="inline-flex h-10 items-center justify-center rounded-md border border-neutral-300 bg-white px-4 text-sm font-semibold text-neutral-800 transition hover:bg-neutral-50"
-            >
-              Cambiar estado
             </a>
             <DeleteClienteForm
               clienteId={cliente.id}
